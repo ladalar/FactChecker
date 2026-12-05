@@ -1,3 +1,4 @@
+using FactChecker.Api.Models;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
@@ -10,6 +11,24 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+var claims = new List<Claim>();
+
+
+app.MapPost("/api/claims", (Claim claim) =>
+{
+    claim.Id = claims.Count + 1;
+    claims.Add(claim);
+
+    return Results.Created($"/api/claims/{claim.Id}", claim);
+});
+
+
+app.MapGet("/api/claims", () =>
+{
+    return Results.Ok(claims);
+});
+
 
 app.MapGet("/api/health", () =>
 {

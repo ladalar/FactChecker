@@ -12,4 +12,6 @@ public class Claim
     public string Status { get; set; } = "Pending";
 
     public DateTime SubmittedAt { get; set; } = DateTime.UtcNow;
+
+    public List<EvidenceSource> EvidenceSources { get; set; } = new();
 }

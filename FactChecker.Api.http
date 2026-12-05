@@ -1,6 +1,18 @@
+
 @FactChecker.Api_HostAddress = http://localhost:5209
 
-GET {{FactChecker.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### Check API health
+GET {{FactChecker.Api_HostAddress}}/api/health
 
-###
+### Submit a claim
+POST {{FactChecker.Api_HostAddress}}/api/claims
+Content-Type: application/json
+
+{
+    "title": "Example public policy claim",
+    "description": "A new policy reduced unemployment by 15%.",
+    "status": "Pending"
+}
+
+### Retrieve all claims
+GET {{FactChecker.Api_HostAddress}}/api/claims
