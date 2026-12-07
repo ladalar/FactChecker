@@ -10,8 +10,7 @@ Content-Type: application/json
 
 {
     "title": "Example public policy claim",
-    "description": "A new policy reduced unemployment by 15%.",
-    "status": "Pending"
+    "description": "A new policy reduced unemployment by 15%."
 }
 
 ### Retrieve all claims

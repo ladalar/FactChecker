@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
-using FactChecker.Api.Models;
+using System.Text;
+using System.Text.Json;
+using FactChecker.Api.Dtos;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
@@ -31,27 +33,172 @@ public class ClaimsApiTests
 
         var createResponse = await client.PostAsJsonAsync("/api/claims", new
         {
+            id = 99,
             title = "Example public policy claim",
-            description = "A new policy reduced unemployment by 15%."
+            description = "A new policy reduced unemployment by 15%.",
+            status = "Completed",
+            submittedAt = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            evidenceSources = new[]
+            {
+                new
+                {
+                    id = 99,
+                    claimId = 99,
+                    title = "Employment report",
+                    publisher = "Example Publisher",
+                    url = "https://example.com/report",
+                    excerpt = "Report excerpt",
+                    position = "Supporting"
+                }
+            }
         });
 
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
         Assert.Equal("/api/claims/1", createResponse.Headers.Location?.OriginalString);
 
-        var createdClaim = await createResponse.Content.ReadFromJsonAsync<Claim>();
+        var createdClaim = await createResponse.Content.ReadFromJsonAsync<ClaimResponse>();
         Assert.NotNull(createdClaim);
         Assert.Equal(1, createdClaim.Id);
         Assert.Equal("Example public policy claim", createdClaim.Title);
+        Assert.Equal("Pending", createdClaim.Status);
+        Assert.True(createdClaim.SubmittedAt > new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var createdEvidence = Assert.Single(createdClaim.EvidenceSources);
+        Assert.Equal(1, createdEvidence.Id);
+        Assert.Equal(createdClaim.Id, createdEvidence.ClaimId);
 
         var getResponse = await client.GetAsync("/api/claims");
 
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
-        var claims = await getResponse.Content.ReadFromJsonAsync<List<Claim>>();
+        var claims = await getResponse.Content.ReadFromJsonAsync<List<ClaimResponse>>();
         Assert.NotNull(claims);
         var retrievedClaim = Assert.Single(claims);
         Assert.Equal(createdClaim.Id, retrievedClaim.Id);
         Assert.Equal(createdClaim.Title, retrievedClaim.Title);
         Assert.Equal(createdClaim.Description, retrievedClaim.Description);
+        Assert.Equal(createdEvidence, Assert.Single(retrievedClaim.EvidenceSources));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"title\":\" \",\"description\":\"Valid description\"}")]
+    [InlineData("{\"title\":\"Valid title\"}")]
+    [InlineData("{\"title\":\"Valid title\",\"description\":\" \"}")]
+    public async Task PostClaim_WithMissingOrBlankRequiredFields_ReturnsValidationProblem(string json)
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
+        var response = await client.PostAsync("/api/claims", content);
+
+        await AssertValidationProblem(response);
+    }
+
+    [Fact]
+    public async Task PostClaim_WithFieldsExceedingLengthLimits_ReturnsValidationProblem()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/claims", new
+        {
+            title = new string('t', 201),
+            description = new string('d', 5001)
+        });
+
+        await AssertValidationProblem(response, "title", "description");
+    }
+
+    [Theory]
+    [InlineData("relative/path")]
+    [InlineData("ftp://example.com/source")]
+    [InlineData("javascript:alert(1)")]
+    public async Task PostClaim_WithInvalidEvidenceUrl_ReturnsValidationProblem(string url)
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/claims", new
+        {
+            title = "Valid title",
+            description = "Valid description",
+            evidenceSources = new[]
+            {
+                new
+                {
+                    title = "Evidence",
+                    publisher = "Publisher",
+                    url
+                }
+            }
+        });
+
+        await AssertValidationProblem(response, "url");
+    }
+
+    [Theory]
+    [InlineData("http://example.com/source")]
+    [InlineData("https://example.com/source")]
+    public async Task PostClaim_WithAbsoluteHttpUrl_CreatesClaim(string url)
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/claims", new
+        {
+            title = "Valid title",
+            description = "Valid description",
+            evidenceSources = new[]
+            {
+                new
+                {
+                    title = "Evidence",
+                    publisher = "Publisher",
+                    url
+                }
+            }
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PostClaim_WithInvalidNestedEvidence_ReturnsValidationProblem()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/claims", new
+        {
+            title = "Valid title",
+            description = "Valid description",
+            evidenceSources = new[]
+            {
+                new
+                {
+                    title = "Evidence",
+                    publisher = " ",
+                    url = "https://example.com/source"
+                }
+            }
+        });
+
+        await AssertValidationProblem(response, "evidenceSources", "publisher");
+    }
+
+    private static async Task AssertValidationProblem(HttpResponseMessage response, params string[] expectedFields)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(document.RootElement.TryGetProperty("errors", out var errors));
+        Assert.Equal(JsonValueKind.Object, errors.ValueKind);
+
+        foreach (var expectedField in expectedFields)
+        {
+            Assert.Contains(errors.EnumerateObject(), error =>
+                error.Name.Contains(expectedField, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     private sealed record HealthResponse(string Status, string Application);
