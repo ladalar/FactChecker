@@ -13,7 +13,7 @@ public class ClaimsApiTests
     [Fact]
     public async Task Health_ReturnsHealthyStatus()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new FactCheckerApiFactory();
         using var client = factory.CreateClient();
 
         var response = await client.GetAsync("/api/health");
@@ -28,7 +28,7 @@ public class ClaimsApiTests
     [Fact]
     public async Task PostClaim_CreatesClaim_AndGetClaimsReturnsIt()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new FactCheckerApiFactory();
         using var client = factory.CreateClient();
 
         var createResponse = await client.PostAsJsonAsync("/api/claims", new
@@ -85,7 +85,7 @@ public class ClaimsApiTests
     [InlineData("{\"title\":\"Valid title\",\"description\":\" \"}")]
     public async Task PostClaim_WithMissingOrBlankRequiredFields_ReturnsValidationProblem(string json)
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new FactCheckerApiFactory();
         using var client = factory.CreateClient();
 
         using var content = new StringContent(json, Encoding.UTF8, "application/json");
@@ -97,7 +97,7 @@ public class ClaimsApiTests
     [Fact]
     public async Task PostClaim_WithFieldsExceedingLengthLimits_ReturnsValidationProblem()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new FactCheckerApiFactory();
         using var client = factory.CreateClient();
 
         var response = await client.PostAsJsonAsync("/api/claims", new
@@ -115,7 +115,7 @@ public class ClaimsApiTests
     [InlineData("javascript:alert(1)")]
     public async Task PostClaim_WithInvalidEvidenceUrl_ReturnsValidationProblem(string url)
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new FactCheckerApiFactory();
         using var client = factory.CreateClient();
 
         var response = await client.PostAsJsonAsync("/api/claims", new
@@ -141,7 +141,7 @@ public class ClaimsApiTests
     [InlineData("https://example.com/source")]
     public async Task PostClaim_WithAbsoluteHttpUrl_CreatesClaim(string url)
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new FactCheckerApiFactory();
         using var client = factory.CreateClient();
 
         var response = await client.PostAsJsonAsync("/api/claims", new
@@ -165,7 +165,7 @@ public class ClaimsApiTests
     [Fact]
     public async Task PostClaim_WithInvalidNestedEvidence_ReturnsValidationProblem()
     {
-        using var factory = new WebApplicationFactory<Program>();
+        using var factory = new FactCheckerApiFactory();
         using var client = factory.CreateClient();
 
         var response = await client.PostAsJsonAsync("/api/claims", new

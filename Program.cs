@@ -1,10 +1,24 @@
 using FactChecker.Api.Dtos;
+using FactChecker.Api.Data;
 using FactChecker.Api.Models;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
 builder.Services.AddValidation();
+
+builder.Services.AddDbContext<FactCheckerDbContext>(options =>
+{
+    var connectionString = builder.Configuration.GetConnectionString("FactChecker");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        throw new InvalidOperationException(
+            "Connection string 'FactChecker' is missing. Configure it using User Secrets or the ConnectionStrings__FactChecker environment variable.");
+    }
+
+    options.UseSqlServer(connectionString);
+});
 
 var app = builder.Build();
 
@@ -15,22 +29,14 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-var claims = new List<Claim>();
-var nextEvidenceSourceId = 1;
-
-
-app.MapPost("/api/claims", (CreateClaimRequest request) =>
+app.MapPost("/api/claims", async (CreateClaimRequest request, FactCheckerDbContext database, CancellationToken cancellationToken) =>
 {
-    var claimId = claims.Count + 1;
     var claim = new Claim
     {
-        Id = claimId,
         Title = request.Title,
         Description = request.Description,
         EvidenceSources = request.EvidenceSources.Select(source => new EvidenceSource
         {
-            Id = nextEvidenceSourceId++,
-            ClaimId = claimId,
             Title = source.Title,
             Publisher = source.Publisher,
             Url = source.Url,
@@ -40,14 +46,20 @@ app.MapPost("/api/claims", (CreateClaimRequest request) =>
         }).ToList()
     };
 
-    claims.Add(claim);
+    database.Claims.Add(claim);
+    await database.SaveChangesAsync(cancellationToken);
 
     return Results.Created($"/api/claims/{claim.Id}", ToClaimResponse(claim));
 });
 
 
-app.MapGet("/api/claims", () =>
+app.MapGet("/api/claims", async (FactCheckerDbContext database, CancellationToken cancellationToken) =>
 {
+    var claims = await database.Claims
+        .AsNoTracking()
+        .Include(claim => claim.EvidenceSources)
+        .ToListAsync(cancellationToken);
+
     return Results.Ok(claims.Select(ToClaimResponse).ToList());
 });
 

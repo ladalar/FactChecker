@@ -23,6 +23,7 @@ public sealed class CreateEvidenceSourceRequest
     [StringLength(5000)]
     public string Excerpt { get; init; } = string.Empty;
 
+    [StringLength(100)]
     public string Position { get; init; } = "Contextual";
 }
 
