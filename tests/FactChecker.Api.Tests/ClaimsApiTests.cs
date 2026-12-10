@@ -78,6 +78,58 @@ public class ClaimsApiTests
         Assert.Equal(createdEvidence, Assert.Single(retrievedClaim.EvidenceSources));
     }
 
+    [Fact]
+    public async Task GetClaimById_ReturnsClaimWithEvidenceSources()
+    {
+        using var factory = new FactCheckerApiFactory();
+        using var client = factory.CreateClient();
+
+        var createResponse = await client.PostAsJsonAsync("/api/claims", new
+        {
+            title = "Example claim",
+            description = "An example claim with supporting evidence.",
+            evidenceSources = new[]
+            {
+                new
+                {
+                    title = "Source article",
+                    publisher = "Example Publisher",
+                    url = "https://example.com/article",
+                    excerpt = "Relevant excerpt",
+                    position = "Supporting"
+                }
+            }
+        });
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var createdClaim = await createResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(createdClaim);
+
+        var response = await client.GetAsync($"/api/claims/{createdClaim.Id}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var retrievedClaim = await response.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(retrievedClaim);
+        Assert.Equal(createdClaim.Id, retrievedClaim.Id);
+        Assert.Equal(createdClaim.Title, retrievedClaim.Title);
+        Assert.Equal(createdClaim.Description, retrievedClaim.Description);
+
+        var retrievedEvidence = Assert.Single(retrievedClaim.EvidenceSources);
+        Assert.Equal("Source article", retrievedEvidence.Title);
+        Assert.Equal(createdClaim.Id, retrievedEvidence.ClaimId);
+    }
+
+    [Fact]
+    public async Task GetClaimById_WhenClaimDoesNotExist_ReturnsNotFound()
+    {
+        using var factory = new FactCheckerApiFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/claims/999");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("{\"title\":\" \",\"description\":\"Valid description\"}")]
