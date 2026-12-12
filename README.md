@@ -1,6 +1,6 @@
 # FactChecker API
 
-FactChecker is an ASP.NET Core Web API project for submitting claims and attaching evidence sources. It is being developed toward an evidence-based fact-checking workflow based on [EVAFACT](https://evafact.com/).
+FactChecker is an ASP.NET Core Web API project for submitting claims and attaching evidence sources. It is being developed toward an evidence-based fact-checking workflow.
 
 
 The project currently provides claim submission and retrieval with SQL Server persistence, request validation, response DTOs, and integration tests.

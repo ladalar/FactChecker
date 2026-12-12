@@ -130,6 +130,75 @@ public class ClaimsApiTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Fact]
+    public async Task PutClaim_UpdatesTitleAndDescription_AndPreservesOtherFields()
+    {
+        using var factory = new FactCheckerApiFactory();
+        using var client = factory.CreateClient();
+
+        var createResponse = await client.PostAsJsonAsync("/api/claims", new
+        {
+            title = "Original title",
+            description = "Original description",
+            evidenceSources = new[]
+            {
+                new
+                {
+                    title = "Source article",
+                    publisher = "Example Publisher",
+                    url = "https://example.com/article",
+                    excerpt = "Relevant excerpt",
+                    position = "Supporting"
+                }
+            }
+        });
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var originalClaim = await createResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(originalClaim);
+        var originalEvidence = Assert.Single(originalClaim.EvidenceSources);
+
+        var updateResponse = await client.PutAsJsonAsync($"/api/claims/{originalClaim.Id}", new
+        {
+            title = "Updated title",
+            description = "Updated description"
+        });
+
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        var updatedClaim = await updateResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(updatedClaim);
+        Assert.Equal(originalClaim.Id, updatedClaim.Id);
+        Assert.Equal("Updated title", updatedClaim.Title);
+        Assert.Equal("Updated description", updatedClaim.Description);
+        Assert.Equal(originalClaim.Status, updatedClaim.Status);
+        Assert.Equal(originalClaim.SubmittedAt, updatedClaim.SubmittedAt);
+        Assert.Equal(originalEvidence, Assert.Single(updatedClaim.EvidenceSources));
+
+        var getResponse = await client.GetAsync($"/api/claims/{originalClaim.Id}");
+
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        var persistedClaim = await getResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(persistedClaim);
+        Assert.Equal("Updated title", persistedClaim.Title);
+        Assert.Equal("Updated description", persistedClaim.Description);
+        Assert.Equal(originalEvidence, Assert.Single(persistedClaim.EvidenceSources));
+    }
+
+    [Fact]
+    public async Task PutClaim_WhenClaimDoesNotExist_ReturnsNotFound()
+    {
+        using var factory = new FactCheckerApiFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.PutAsJsonAsync("/api/claims/999", new
+        {
+            title = "Updated title",
+            description = "Updated description"
+        });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("{}")]
     [InlineData("{\"title\":\" \",\"description\":\"Valid description\"}")]

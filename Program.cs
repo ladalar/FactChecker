@@ -80,6 +80,26 @@ app.MapGet("/api/claims/{id:int}", async Task<IResult> (int id, FactCheckerDbCon
 });
 
 
+app.MapPut("/api/claims/{id:int}", async Task<IResult> (int id, UpdateClaimRequest request, FactCheckerDbContext database, CancellationToken cancellationToken) =>
+{
+    var claim = await database.Claims
+        .Include(claim => claim.EvidenceSources)
+        .FirstOrDefaultAsync(claim => claim.Id == id, cancellationToken);
+
+    if (claim is null)
+    {
+        return Results.NotFound();
+    }
+
+    claim.Title = request.Title;
+    claim.Description = request.Description;
+
+    await database.SaveChangesAsync(cancellationToken);
+
+    return Results.Ok(ToClaimResponse(claim));
+});
+
+
 app.MapGet("/api/health", () =>
 {
     return Results.Ok(new

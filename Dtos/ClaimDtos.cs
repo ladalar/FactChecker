@@ -15,6 +15,17 @@ public sealed class CreateClaimRequest
     public List<CreateEvidenceSourceRequest> EvidenceSources { get; init; } = [];
 }
 
+public sealed class UpdateClaimRequest
+{
+    [Required]
+    [StringLength(200)]
+    public string Title { get; init; } = string.Empty;
+
+    [Required]
+    [StringLength(5000)]
+    public string Description { get; init; } = string.Empty;
+}
+
 public sealed record ClaimResponse(
     int Id,
     string Title,
