@@ -2,8 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using FactChecker.Api.Data;
 using FactChecker.Api.Dtos;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace FactChecker.Api.Tests;
@@ -195,6 +198,56 @@ public class ClaimsApiTests
             title = "Updated title",
             description = "Updated description"
         });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteClaim_WhenClaimExists_DeletesClaimAndEvidenceSources()
+    {
+        using var factory = new FactCheckerApiFactory();
+        using var client = factory.CreateClient();
+
+        var createResponse = await client.PostAsJsonAsync("/api/claims", new
+        {
+            title = "Claim to delete",
+            description = "This claim has evidence that should be cascade deleted.",
+            evidenceSources = new[]
+            {
+                new
+                {
+                    title = "Source article",
+                    publisher = "Example Publisher",
+                    url = "https://example.com/article",
+                    excerpt = "Relevant excerpt",
+                    position = "Supporting"
+                }
+            }
+        });
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var createdClaim = await createResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(createdClaim);
+        var createdEvidence = Assert.Single(createdClaim.EvidenceSources);
+        Assert.Equal(createdClaim.Id, createdEvidence.ClaimId);
+
+        var deleteResponse = await client.DeleteAsync($"/api/claims/{createdClaim.Id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<FactCheckerDbContext>();
+        Assert.False(await database.Claims.AnyAsync(claim => claim.Id == createdClaim.Id));
+        Assert.False(await database.EvidenceSources.AnyAsync(source => source.ClaimId == createdClaim.Id));
+    }
+
+    [Fact]
+    public async Task DeleteClaim_WhenClaimDoesNotExist_ReturnsNotFound()
+    {
+        using var factory = new FactCheckerApiFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.DeleteAsync("/api/claims/999");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

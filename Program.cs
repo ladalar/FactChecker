@@ -100,6 +100,23 @@ app.MapPut("/api/claims/{id:int}", async Task<IResult> (int id, UpdateClaimReque
 });
 
 
+app.MapDelete("/api/claims/{id:int}", async Task<IResult> (int id, FactCheckerDbContext database, CancellationToken cancellationToken) =>
+{
+    var claim = await database.Claims
+        .FirstOrDefaultAsync(claim => claim.Id == id, cancellationToken);
+
+    if (claim is null)
+    {
+        return Results.NotFound();
+    }
+
+    database.Claims.Remove(claim);
+    await database.SaveChangesAsync(cancellationToken);
+
+    return Results.NoContent();
+});
+
+
 app.MapGet("/api/health", () =>
 {
     return Results.Ok(new
