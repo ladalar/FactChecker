@@ -26,6 +26,11 @@ public sealed class UpdateClaimRequest
     public string Description { get; init; } = string.Empty;
 }
 
+public sealed class UpdateClaimStatusRequest
+{
+    public string? Status { get; init; }
+}
+
 public sealed record ClaimResponse(
     int Id,
     string Title,

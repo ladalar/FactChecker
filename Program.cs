@@ -99,6 +99,31 @@ app.MapPut("/api/claims/{id:int}", async Task<IResult> (int id, UpdateClaimReque
     return Results.Ok(ToClaimResponse(claim));
 });
 
+app.MapPut("/api/claims/{id:int}/status", async Task<IResult> (int id, UpdateClaimStatusRequest request, FactCheckerDbContext database, CancellationToken cancellationToken) =>
+{
+    var claim = await database.Claims
+        .Include(claim => claim.EvidenceSources)
+        .FirstOrDefaultAsync(claim => claim.Id == id, cancellationToken);
+
+    if (claim is null)
+    {
+        return Results.NotFound();
+    }
+
+    var status = Enum.GetNames<ClaimStatus>()
+        .FirstOrDefault(value => string.Equals(value, request.Status, StringComparison.OrdinalIgnoreCase));
+
+    if (status is null)
+    {
+        return Results.BadRequest();
+    }
+
+    claim.Status = status;
+    await database.SaveChangesAsync(cancellationToken);
+
+    return Results.Ok(ToClaimResponse(claim));
+});
+
 
 app.MapDelete("/api/claims/{id:int}", async Task<IResult> (int id, FactCheckerDbContext database, CancellationToken cancellationToken) =>
 {

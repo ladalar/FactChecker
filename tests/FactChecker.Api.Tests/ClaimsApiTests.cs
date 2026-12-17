@@ -202,6 +202,148 @@ public class ClaimsApiTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("Pending")]
+    [InlineData("UnderReview")]
+    [InlineData("Verified")]
+    [InlineData("Disputed")]
+    public async Task PutClaimStatus_WithValidStatus_UpdatesAndPersistsStatus(string status)
+    {
+        using var factory = new FactCheckerApiFactory();
+        using var client = factory.CreateClient();
+
+        var createResponse = await client.PostAsJsonAsync("/api/claims", new
+        {
+            title = "Claim for status update",
+            description = "A claim whose review status will be updated."
+        });
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var createdClaim = await createResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(createdClaim);
+
+        var updateResponse = await client.PutAsJsonAsync($"/api/claims/{createdClaim.Id}/status", new { status });
+
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        var updatedClaim = await updateResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(updatedClaim);
+        Assert.Equal(status, updatedClaim.Status);
+        Assert.Equal(status, await GetPersistedClaimStatusAsync(factory, createdClaim.Id));
+    }
+
+    [Fact]
+    public async Task PutClaimStatus_WithDifferentCasing_StoresCanonicalStatus()
+    {
+        using var factory = new FactCheckerApiFactory();
+        using var client = factory.CreateClient();
+
+        var createResponse = await client.PostAsJsonAsync("/api/claims", new
+        {
+            title = "Claim for status update",
+            description = "A claim whose review status will be updated."
+        });
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var createdClaim = await createResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(createdClaim);
+
+        var updateResponse = await client.PutAsJsonAsync($"/api/claims/{createdClaim.Id}/status", new
+        {
+            status = "verified"
+        });
+
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        var updatedClaim = await updateResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(updatedClaim);
+        Assert.Equal("Verified", updatedClaim.Status);
+        Assert.Equal("Verified", await GetPersistedClaimStatusAsync(factory, createdClaim.Id));
+    }
+
+    [Theory]
+    [InlineData("Unrecognized")]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData(null)]
+    [InlineData("0")]
+    public async Task PutClaimStatus_WithInvalidStatus_ReturnsBadRequestAndPreservesStatus(string? status)
+    {
+        using var factory = new FactCheckerApiFactory();
+        using var client = factory.CreateClient();
+
+        var createResponse = await client.PostAsJsonAsync("/api/claims", new
+        {
+            title = "Claim for status update",
+            description = "A claim whose review status will be updated."
+        });
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var createdClaim = await createResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(createdClaim);
+        Assert.Equal("Pending", createdClaim.Status);
+
+        var updateResponse = await client.PutAsJsonAsync($"/api/claims/{createdClaim.Id}/status", new { status });
+
+        Assert.Equal(HttpStatusCode.BadRequest, updateResponse.StatusCode);
+        Assert.Equal("Pending", await GetPersistedClaimStatusAsync(factory, createdClaim.Id));
+    }
+
+    [Fact]
+    public async Task PutClaimStatus_WhenClaimDoesNotExist_ReturnsNotFound()
+    {
+        using var factory = new FactCheckerApiFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.PutAsJsonAsync("/api/claims/999/status", new
+        {
+            status = "Verified"
+        });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task PutClaimStatus_PreservesOtherClaimData()
+    {
+        using var factory = new FactCheckerApiFactory();
+        using var client = factory.CreateClient();
+
+        var createResponse = await client.PostAsJsonAsync("/api/claims", new
+        {
+            title = "Original claim title",
+            description = "Original claim description.",
+            evidenceSources = new[]
+            {
+                new
+                {
+                    title = "Source article",
+                    publisher = "Example Publisher",
+                    url = "https://example.com/article",
+                    excerpt = "Relevant excerpt",
+                    position = "Supporting"
+                }
+            }
+        });
+
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var originalClaim = await createResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(originalClaim);
+        Assert.Single(originalClaim.EvidenceSources);
+
+        var updateResponse = await client.PutAsJsonAsync($"/api/claims/{originalClaim.Id}/status", new
+        {
+            status = "UnderReview"
+        });
+
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        var updatedClaim = await updateResponse.Content.ReadFromJsonAsync<ClaimResponse>();
+        Assert.NotNull(updatedClaim);
+        Assert.Equal("UnderReview", updatedClaim.Status);
+        Assert.Equal(originalClaim.Title, updatedClaim.Title);
+        Assert.Equal(originalClaim.Description, updatedClaim.Description);
+        Assert.Equal(originalClaim.SubmittedAt, updatedClaim.SubmittedAt);
+        Assert.Equal(originalClaim.EvidenceSources, updatedClaim.EvidenceSources);
+    }
+
     [Fact]
     public async Task DeleteClaim_WhenClaimExists_DeletesClaimAndEvidenceSources()
     {
@@ -358,6 +500,18 @@ public class ClaimsApiTests
         });
 
         await AssertValidationProblem(response, "evidenceSources", "publisher");
+    }
+
+    private static async Task<string?> GetPersistedClaimStatusAsync(FactCheckerApiFactory factory, int claimId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<FactCheckerDbContext>();
+
+        return await database.Claims
+            .AsNoTracking()
+            .Where(claim => claim.Id == claimId)
+            .Select(claim => claim.Status)
+            .SingleOrDefaultAsync();
     }
 
     private static async Task AssertValidationProblem(HttpResponseMessage response, params string[] expectedFields)
